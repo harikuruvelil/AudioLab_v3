@@ -47,7 +47,7 @@ GitHub Pages is HTTPS, so Safari refuses a plain `http://` PC address. Tailscale
 1. Install Tailscale on the PC (tailscale.com/download) and sign in.
 2. Install the Tailscale app on the iPhone, same account, and turn it on.
 3. In the Tailscale admin console → DNS: turn on **MagicDNS** and **HTTPS Certificates**.
-4. `start.ps1` runs `tailscale serve --bg 8765`. Your address is shown by `tailscale serve status`, like `https://desktop-6q2ck3r.<tailnet>.ts.net`. Only your own devices can reach it (Serve, not Funnel).
+4. Run `powershell -ExecutionPolicy Bypass -File restart.ps1`. It restarts the backend (so `start.ps1` runs `tailscale serve --bg 8765`) and prints your address, like `https://desktop-6q2ck3r.<tailnet>.ts.net`. Only your own devices can reach it (Serve, not Funnel). Use `restart.ps1` rather than Stop/Start-ScheduledTask, which can leave the old process holding the port.
 5. In AudioLab v3: **Lab → PC connection**, paste the address and the key, tap **Save and connect**.
 
 The API also checks the browser origin (`https://harikuruvelil.github.io`) and the key on every request.
