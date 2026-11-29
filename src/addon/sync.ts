@@ -218,13 +218,13 @@ export class SyncQueue {
 
   private async pullResults() {
     for (const song of this.songs()) {
-      if (!song.song_id) continue;
       if (song.status === "queued" || song.status === "processing") {
-        const response = await this.request(`/v1/songs/${song.song_id}`, {}, this.options.requestTimeoutMs ?? 8000);
+        const response = await this.request(`/v1/files/${song.file_hash}`, {}, this.options.requestTimeoutMs ?? 8000);
         if (response.ok) await this.applyServerSong(song, await response.json());
       }
       const current = this.songs().find((s) => s.track_id === song.track_id) ?? song;
-      if (current.status === "done" && !current.assets_ready) await this.downloadAssets(current);
+      if (current.status === "done" && current.song_id && !current.assets_ready)
+        await this.downloadAssets(current);
     }
   }
 

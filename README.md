@@ -1,60 +1,57 @@
-# AudioLab v2
+# AudioLab v3 (experimental)
 
-An independent, mobile-focused rebuild of the AudioLab web player. This first release repairs playback, energy use, mobile controls, and offline installation while retaining the original palette, typography, themes, icons, and card style. A new artistic direction is deliberately deferred.
+AudioLab v2 plus a **listening-data add-on**: it records how you listen, in enough detail for a future model to learn which moments of a song you love.
 
-**Live:** https://harikuruvelil.github.io/AudioLab_v2/
+**Live:** https://harikuruvelil.github.io/AudioLab_v3/
+**v2 (untouched):** https://harikuruvelil.github.io/AudioLab_v2/
 
-**Original, unchanged:** https://github.com/harikuruvelil/AudioLab_iOS
+v3 is a copy of v2 (`harikuruvelil/AudioLab_v2` at `fa78840`). Player, EQ, reverb and slowing work exactly as in v2. The original v2 notes are in [docs/V2_README.md](docs/V2_README.md).
 
-## Features
+## What the add-on adds
 
-- Local audio library stored in IndexedDB. Files stay on the device; the player has no upload endpoint or analytics.
-- Tape speed from 0.50× to 1.50× with linked pitch, presets, seeking, queue, shuffle, repeat, and media-session controls.
-- Six named EQ sliders with large plus/minus controls, four factory presets, three custom slots, and advanced frequency/resonance controls for all eight filters.
-- Optional convolution reverb using the existing room responses. Rooms are downloaded and decoded only when selected.
-- One linear oscilloscope, capable of up to 120 Hz when the browser/device allows it. Alternate visualizers are removed.
-- Mobile modal sheets with a fixed header, a single scrolling body, focus containment, keyboard/rotation viewport handling, and safe-area spacing.
-- Separate v2 home-screen installation, library, preferences, and offline caches. Updates are applied explicitly while audio is paused and importing has finished.
+- **This hits** button: one tap marks the moment (strongest signal).
+- **Volume** slider (in-app). A web app can't read the iPhone's hardware volume buttons, so this slider is what gets logged.
+- **Loop**: loops the current section (or the last 8 s before analysis exists).
+- **Stems**: solo, mute and gain for vocals, drums, bass and other, once your PC has processed the song. Stems stay sample-locked through speed changes and seeks, and go through the same EQ and reverb.
+- **Listening lab** (tap *Lab*): PC status, pending sync, processing queue, blind A/B test, PC settings, optional random variations (off by default).
+- A raw log of everything: plays, pauses, seeks, speed/EQ/reverb/volume changes, stem changes, A/B trials, plus **exposure ranges** (what you actually heard, in song time, with the full state).
 
-## Efficiency changes
+Everything is written to the phone first (IndexedDB). It syncs to your PC whenever the PC answers, and nothing is lost while it's off.
 
-The scope reuses a 1,024-sample array, limits the line to 512 points, caps canvas density at 1.5×, and avoids glow, reflection, per-frame geometry measurement, and frequency analysis. Its animation and analyser connection stop while paused, offscreen, behind a menu, on Library, in dark-screen mode, or when the page is hidden.
+## Turning the add-on off
 
-Playback progress updates four times per second. Settings writes happen only after changes, with a short debounce. Disabled EQ bands and both ends of bypassed reverb are disconnected. The audio context sleeps shortly after pause. Reverb uses a two-entry decoded cache and deduplicates downloads. Switching tracks releases the old PCM and serializes decoding so rapid taps cannot start several full-file decodes together.
+- In the app: *Lab → Turn the add-on off*. Or open `https://harikuruvelil.github.io/AudioLab_v3/?addon=off`.
+- Turn it back on with `?addon=on`.
+- Off means no listeners, no add-on UI, no logging, no sync. v3 then behaves like v2.
+- The switch lives in [`src/addon/flag.ts`](src/addon/flag.ts).
 
-Apple browsers retain AudioBuffer playback for reliable linked pitch/rate with Web Audio effects. Other browsers use media-element streaming. The Apple choice is conservative because of [WebKit issue 240405](https://bugs.webkit.org/show_bug.cgi?id=240405); upstream fixes do not establish behavior on every shipped iOS version. Hardware validation can inform a later streaming rollout.
+## Where the code is
 
-## Audio correctness
+| Part | Path |
+| --- | --- |
+| Add-on (web) | `src/addon/` (logger, exposure, sessions, sync queue, stems, A/B, UI) |
+| Hooks into v2 code | `src/audioEngine.ts` (action events, volume, external stem source), `src/App.tsx` (start the add-on, how each song started), `src/components/PlayerScreen.tsx` (one slot) |
+| PC backend | `backend/` (FastAPI, SQLite, job queue, analysis pipeline, export and report) |
+| Data dictionary | [`backend/DATA_DICTIONARY.md`](backend/DATA_DICTIONARY.md) |
 
-Quality labels compare the original WAV/FLAC header rate against the audio-context rate rather than reading the already-resampled decoded buffer. Other codecs display an unknown source rate instead of guessing. A rate match is not a claim of bit-perfect output.
+## iPhone notes
 
-Conservative gain headroom covers stacked EQ boosts. A stereo output guard adds one render quantum of delay and bounds unexpected peaks. Its processor is bundled with the app and loaded through a temporary local Blob URL, so a fresh offline start needs no separate worklet request. Large EQ boosts can lower overall loudness; this is expected headroom behavior. If AudioWorklet is unavailable, the app reports it and keeps headroom, but cannot enforce the final ceiling.
+- **Add v3 to your Home Screen** (Share → Add to Home Screen). Safari may clear a website's storage after about 7 days without a visit; Home Screen apps are kept. v3 also asks for persistent storage.
+- v3 has its own storage names, so its library is separate from v2. Import songs once in v3.
+- The original AudioLab (v1) removes every offline worker on `harikuruvelil.github.io`, including v3's. Opening v3 online once restores offline mode. Data is not affected.
 
-## Build and publish
+**What iOS Safari lets a web app log:** time of day, weekday, time zone, session length, foreground/background, Home Screen or browser, online/offline, and pauses from the lock screen. **Not available:** hardware volume buttons, which output device is in use, headphone unplug events (iOS pauses audio; this shows up as a lock-screen or system pause), location and motion (not requested).
 
-Use Node.js 22.12 or newer (the deployment uses Node 24):
+When the screen locks, iOS can freeze the page. v3 saves state on every pause and page hide, writes a heartbeat every 5 s while playing, and if the page was killed, the next launch closes that play as `app_closed` with an estimated end.
+
+## Build and test
 
 ```sh
 npm ci
-npm test
+npm test          # 41 tests: v2's plus add-on (song time, exposure, plays, sessions, recovery, sync, stems, A/B)
 npm run build
-npm run preview
 ```
 
-The complete uploadable site is `dist/`. Upload its **contents**, including `.nojekyll`, to a separate static-site root. Relative paths allow a GitHub Pages repository subpath. HTTPS is required for the offline worker and audio worklet; opening `index.html` directly as a local file is unsupported.
+Pushing to `main` publishes to GitHub Pages (Settings → Pages → Source: GitHub Actions).
 
-The included GitHub Actions workflow builds and publishes `main` to this repository's Pages site. Repository Settings → Pages → Source must be **GitHub Actions**. Do not use the original AudioLab repository for this deployment.
-
-## Limitations and first device check
-
-- This release has been tested in a Chromium browser at mobile sizes. Physical iPhone thermals, actual 120 Hz rendering, iOS Files behavior, home-screen installation, Bluetooth, and lock-screen/background continuity require an iPhone test. Reduced unnecessary work does not constitute a measured temperature reduction.
-- Apple playback still decodes a whole track. Very long/high-rate tracks can have a significant temporary memory cost; buffers larger than 256 MiB are rejected after decoding. Start device testing with ordinary song lengths.
-- Supported extensions do not guarantee that the browser supports every encoding in those containers.
-- Browser storage is device/browser-specific and can be evicted. Keep original audio files. The v1 library is not migrated or modified.
-- The original v1 code unregisters all service workers on its GitHub Pages origin. Visiting v1 may therefore unregister v2's offline worker. Opening v2 online registers it again. Its library and settings remain separate. Full offline isolation would require a different origin, such as a separate custom domain; v1 was not changed to resolve this.
-
-See [VALIDATION.md](VALIDATION.md) for the verification record and a short device checklist.
-
-## Attribution
-
-Existing AudioLab styling, icons, and bundled impulse responses come from `harikuruvelil/AudioLab_iOS` at `f05263b1d96163c438eb467704b847776bab1dc0`. Their upstream licensing/provenance is retained as supplied; this release adds no new license claim for those assets. Inter is bundled locally with its OFL license in `public/fonts/LICENSE.txt`.
+Backend setup, Tailscale and auto-start: see [backend/README.md](backend/README.md).
