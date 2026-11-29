@@ -328,6 +328,8 @@ export class ListeningAddon {
   private checkStalePause(now: number) {
     const play = this.play;
     if (play && !play.ended && play.paused_ms && now - play.paused_ms >= this.sessionGapMin * 60_000) {
+      play.ended = true;
+      this.lastPlay = play;
       this.write("event", "play_end", {
         reason: "paused_never_resumed",
         end_position: this.lastState.currentTime,
@@ -336,9 +338,7 @@ export class ListeningAddon {
         paused_at_ms: play.paused_ms,
         start_position: play.start_position,
         how_started: play.how,
-      });
-      play.ended = true;
-      this.lastPlay = play;
+      }, { ...this.snapshot(), play_id: play.play_id });
     }
   }
 
