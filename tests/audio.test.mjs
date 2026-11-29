@@ -28,6 +28,10 @@ const param = () => ({
   setValueAtTime(value) {
     this.value = value;
   },
+  linearRampToValueAtTime(value) {
+    this.value = value;
+  },
+  cancelScheduledValues() {},
 });
 const node = () => ({
   gain: param(),

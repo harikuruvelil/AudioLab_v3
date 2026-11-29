@@ -113,6 +113,7 @@ export class AbRunner {
     this.trial = null;
     this.addon.setAbTrial(null);
     if (this.addon.getView().mode === "ab_test") this.addon.setMode(this.stems.active ? "stems" : "normal");
+    if (this.stems.active && this.stems.atDefault()) void this.stems.exit();
     this.notify();
   }
   private at(ms: number, fn: () => void) {

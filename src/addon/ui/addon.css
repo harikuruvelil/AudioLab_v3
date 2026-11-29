@@ -120,3 +120,33 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Main-screen stem toggles */
+.lab-stems {
+  display: grid;
+  gap: 6px;
+}
+.lab-stem-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.lab-stem-chip {
+  justify-content: center;
+}
+.lab-stem-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent, #7aa2ff) 28%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #7aa2ff) 60%, transparent);
+}
+.lab-stem-chip[aria-pressed="false"]:not(:disabled) {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.lab-stem-chip:disabled {
+  opacity: 0.35;
+}
+.lab-stem-note {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
+}

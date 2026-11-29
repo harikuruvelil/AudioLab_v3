@@ -14,6 +14,8 @@ const param = (log, label) => ({
   value: 0,
   setValueAtTime(v, t) { this.value = v; log.push([label, "rate", v, t]); },
   setTargetAtTime(v) { this.value = v; },
+  linearRampToValueAtTime(v, t) { this.value = v; log.push([label, "ramp", v, t]); },
+  cancelScheduledValues() {},
 });
 let sourceSeq = 0;
 class Ctx {
@@ -83,6 +85,13 @@ test("engine keeps stems locked through play, speed change and seek", async () =
   const first = starts(ctx.log).filter((e) => e[0] !== "dest");
   assert.equal(first.length, 4);
   assert.ok(first.every((e) => e[2] === first[0][2] && e[3] === first[0][3]));
+  // Crossfade: original fades to 0 and stems to 1, starting when the stems start.
+  const ramps = ctx.log.filter((e) => e[1] === "ramp");
+  assert.deepEqual(ramps.map((e) => e[2]).sort(), [0, 1]);
+  assert.ok(ramps.every((e) => e[3] > first[0][2]));
+  // The original keeps playing during the fade, then stops: no reload, no gap.
+  await new Promise((r) => setTimeout(r, 520));
+  assert.ok(ctx.log.some((e) => e[0].startsWith("src") && e[1] === "stop"));
   ctx.log.length = 0;
   ctx.currentTime += 2;
   engine.setRate(0.75);
@@ -95,6 +104,22 @@ test("engine keeps stems locked through play, speed change and seek", async () =
   assert.equal(again.length, 4);
   assert.ok(again.every((e) => e[3] === 30 && e[2] === again[0][2]));
   assert.equal(engine.getPosition(), 30);
+  // Back to the original: it restarts at the same position under a fade, the stems fade out.
+  ctx.log.length = 0;
+  assert.equal(await engine.setExternalSource(null), true);
+  const back = starts(ctx.log);
+  assert.equal(back.length, 1);
+  assert.ok(Math.abs(back[0][3] - 30.045) < 1e-6);
+  assert.equal(engine.getSnapshot().loading, false);
+  await new Promise((r) => setTimeout(r, 520));
+  assert.equal(ctx.log.filter((e) => e[1] === "stop").length >= 4, true);
+});
+
+test("stem shift lines stems up with the original", () => {
+  const ctx = new Ctx();
+  const stems = new StemSource(["vocals"], [buffer()], {}, 0.048);
+  stems.start(ctx, ctx.destination, 3.25, 10, 1, () => {});
+  assert.deepEqual(starts(ctx.log)[0].slice(2), [3.25, 10.048]);
 });
 
 test("solo, mute and gain map to linear stem levels", () => {

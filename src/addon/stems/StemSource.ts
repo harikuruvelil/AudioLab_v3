@@ -35,6 +35,8 @@ export class StemSource implements ExternalSource {
     readonly names: string[],
     private buffers: AudioBuffer[],
     levels: Record<string, number> = {},
+    /** Seconds the stems run late against the original track (measured). */
+    readonly shift = 0,
   ) {
     this.duration = Math.min(...buffers.map((b) => b.duration));
     this.levels = { ...levels };
@@ -72,7 +74,13 @@ export class StemSource implements ExternalSource {
       this.sources.push(source);
     });
     // Start after every node exists, all with one shared timestamp.
-    for (const source of this.sources) source.start(when, offset);
+    let at = offset + this.shift;
+    let start = when;
+    if (at < 0) {
+      start = when - at / rate;
+      at = 0;
+    }
+    for (const source of this.sources) source.start(start, at);
   }
   stop() {
     const sources = this.sources;

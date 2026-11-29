@@ -71,6 +71,11 @@ export class TapeAudioEngine {
   private listeners = new Set<Listener>();
   private actions = new Set<(action: EngineAction) => void>();
   private external: ExternalSource | null = null;
+  /** v3: the track's own source and the external source each have a fader, for crossfades. */
+  private mixGain: GainNode | null = null;
+  private extGain: GainNode | null = null;
+  private outgoing: ExternalSource | null = null;
+  private fadeTimer: ReturnType<typeof setTimeout> | null = null;
   private externalRun = 0;
   private lastBlob: Blob | null = null;
   private errors = new Set<(message: string) => void>();
@@ -169,6 +174,8 @@ export class TapeAudioEngine {
   getContext = () => this.context;
   getPosition = () => this.position();
   hasExternalSource = () => this.external !== null;
+  /** v3: the decoded track (buffer backend only), used to line stems up with it. */
+  getTrackBuffer = () => this.buffer;
   private get buffered() {
     return this.state.backend === "buffer" || this.external !== null;
   }
@@ -248,6 +255,11 @@ export class TapeAudioEngine {
       this.analyser.smoothingTimeConstant = 0;
       this.filters = this.state.eqBands.map(() => ctx.createBiquadFilter());
       this.dry.connect(this.master);
+      this.mixGain = ctx.createGain();
+      this.extGain = ctx.createGain();
+      this.extGain.gain.value = 0;
+      this.mixGain.connect(this.input);
+      this.extGain.connect(this.input);
       this.contextPromise = (async () => {
         const moduleUrl = URL.createObjectURL(
           new Blob([outputGuardSource], { type: "application/javascript" }),
@@ -415,6 +427,7 @@ export class TapeAudioEngine {
     this.stopClock();
     this.buffer = null;
     this.external = null;
+    this.snapFaders();
     this.lastBlob = blob;
     this.anchorPosition = 0;
     this.sourceRate = null;
@@ -443,7 +456,7 @@ export class TapeAudioEngine {
             this.media as HTMLAudioElement & { webkitPreservesPitch?: boolean }
           ).webkitPreservesPitch = false;
           this.mediaSource = this.context!.createMediaElementSource(this.media);
-          this.mediaSource.connect(this.input!);
+          this.mediaSource.connect(this.mixGain!);
           this.media.addEventListener("ended", () => this.handleEnded());
         }
         if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
@@ -619,47 +632,110 @@ export class TapeAudioEngine {
       this.act({ type: "volume", from, to: this.state.volume });
   }
   /**
-   * v3: swap the track's own source for an external buffered source (stems)
-   * at the same song position, or back again with null.
+   * v3: crossfade from the track's own source to an external buffered source
+   * (stems) at the same song position, or back again with null. The track's
+   * own audio stays loaded, so switching never reloads or re-decodes.
    */
-  async setExternalSource(source: ExternalSource | null) {
+  async setExternalSource(source: ExternalSource | null, fadeSeconds = 0.4) {
     if (!this.state.isReady || !this.context || this.external === source)
       return false;
-    const generation = this.generation;
+    const ctx = this.context;
     const playing = this.state.isPlaying;
+    const old = this.external;
+    this.cancelFade();
+    // Start the incoming source a moment ahead so both line up to the sample.
+    const lead = playing ? 0.06 : 0;
+    const when = ctx.currentTime + lead;
     const position = this.position();
-    ++this.intent;
-    this.media?.pause();
-    this.stopSource();
-    this.anchorPosition = position;
-    this.external = source;
-    if (source && this.state.backend === "buffer") this.buffer = null;
-    if (!source && this.state.backend === "buffer" && !this.buffer) {
-      const blob = this.lastBlob;
-      this.state.isPlaying = false;
-      this.state.loading = true;
-      this.emit();
-      const buffer = blob ? await this.decodeSerially(blob, generation) : null;
-      this.state.loading = false;
-      if (!buffer || generation !== this.generation || this.disposed) {
-        this.emit();
-        return false;
+    const at = clamp(position + lead * this.state.rate, 0, this.state.duration);
+    if (source) {
+      if (old) {
+        ++this.externalRun;
+        old.stop();
       }
-      this.buffer = buffer;
-    }
-    if (playing) {
-      if (this.buffered) this.startSource(position);
-      else if (this.media) {
-        this.media.currentTime = position;
-        this.media.playbackRate = this.state.rate;
-        await this.media.play().catch(() => {});
+      this.external = source;
+      this.anchorPosition = at;
+      this.anchorTime = when;
+      if (playing) {
+        const run = ++this.externalRun;
+        source.start(ctx, this.extGain!, when, at, this.state.rate, () => {
+          if (run === this.externalRun) this.handleEnded();
+        });
+        this.fadeFaders(0, 1, when, fadeSeconds);
+        this.fadeTimer = setTimeout(() => {
+          this.fadeTimer = null;
+          if (this.external !== source) return;
+          this.stopMain();
+          if (this.media && this.state.backend === "stream") this.media.pause();
+        }, (lead + fadeSeconds) * 1000 + 40);
+      } else {
+        this.stopMain();
+        this.snapFaders();
       }
-      this.state.isPlaying = true;
-      this.startClock();
+    } else {
+      this.external = null;
+      ++this.externalRun;
+      if (playing && old) {
+        if (this.state.backend === "buffer") this.startMain(at, when);
+        else if (this.media) {
+          this.media.currentTime = at;
+          this.media.playbackRate = this.state.rate;
+          await this.media.play().catch(() => {});
+        }
+        this.anchorPosition = at;
+        this.anchorTime = when;
+        this.outgoing = old;
+        this.fadeFaders(1, 0, when, fadeSeconds);
+        this.fadeTimer = setTimeout(() => {
+          this.fadeTimer = null;
+          this.outgoing?.stop();
+          this.outgoing = null;
+        }, (lead + fadeSeconds) * 1000 + 40);
+      } else {
+        old?.stop();
+        this.anchorPosition = position;
+        if (this.media && this.state.backend === "stream") this.media.currentTime = position;
+        this.snapFaders();
+      }
     }
     this.emit();
     this.act({ type: "source", external: !!source, position });
     return true;
+  }
+  private fadeFaders(mix: number, ext: number, when: number, seconds: number) {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    for (const [node, value] of [
+      [this.mixGain, mix],
+      [this.extGain, ext],
+    ] as const) {
+      if (!node) continue;
+      const g = node.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.setValueAtTime(g.value, when);
+      g.linearRampToValueAtTime(value, when + Math.max(0.005, seconds));
+    }
+  }
+  /** Put the faders where the current source needs them, with no ramp. */
+  private snapFaders() {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    const ext = this.external ? 1 : 0;
+    for (const [node, value] of [
+      [this.mixGain, 1 - ext],
+      [this.extGain, ext],
+    ] as const) {
+      if (!node) continue;
+      node.gain.cancelScheduledValues(now);
+      node.gain.setValueAtTime(value, now);
+    }
+  }
+  private cancelFade() {
+    if (this.fadeTimer !== null) clearTimeout(this.fadeTimer);
+    this.fadeTimer = null;
+    this.outgoing?.stop();
+    this.outgoing = null;
   }
   setEqEnabled(enabled: boolean) {
     this.state.eqEnabled = enabled;
@@ -767,7 +843,7 @@ export class TapeAudioEngine {
       this.anchorTime = this.context.currentTime;
       this.external.start(
         this.context,
-        this.input!,
+        this.extGain!,
         this.anchorTime,
         offset,
         this.state.rate,
@@ -777,11 +853,15 @@ export class TapeAudioEngine {
       );
       return;
     }
-    if (!this.buffer) return;
+    this.startMain(offset, this.context.currentTime);
+  }
+  /** Start the track's own buffer at `offset`, at context time `when`. */
+  private startMain(offset: number, when: number) {
+    if (!this.context || !this.buffer) return;
     const source = this.context.createBufferSource();
     source.buffer = this.buffer;
     source.playbackRate.value = this.state.rate;
-    source.connect(this.input!);
+    source.connect(this.mixGain!);
     source.onended = () => {
       if (this.source === source) {
         this.source = null;
@@ -790,15 +870,20 @@ export class TapeAudioEngine {
       }
     };
     this.anchorPosition = offset;
-    this.anchorTime = this.context.currentTime;
-    source.start(0, offset);
+    this.anchorTime = when;
+    source.start(when, offset);
     this.source = source;
   }
   private stopSource() {
+    this.cancelFade();
     if (this.external) {
       ++this.externalRun;
       this.external.stop();
     }
+    this.stopMain();
+    this.snapFaders();
+  }
+  private stopMain() {
     if (this.source) {
       this.source.onended = null;
       try {

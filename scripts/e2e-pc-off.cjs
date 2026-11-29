@@ -10,7 +10,11 @@ process.chdir(require('fs').mkdirSync(WORK, { recursive: true }) && WORK || WORK
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  // iPhone user agent: the app then decodes whole songs into memory, like on a real iPhone.
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true,
+    userAgent: process.env.E2E_DESKTOP ? undefined : 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  });
   const logs = [];
   page.on('console', m => { if (m.type() === 'error' || m.type()==='warning') logs.push(m.type()+': '+m.text()); });
   page.on('pageerror', e => logs.push('pageerror: ' + e.message));
@@ -57,14 +61,33 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const count = execSync(`${PY} -c "import sqlite3;c=sqlite3.connect('${WORK}/data/db/audiolab.sqlite');print(c.execute('select type,count(*) from events group by type').fetchall())"`).toString();
   console.log(JSON.stringify({ online, state, kv }));
   console.log('server events:', count);
-  // Stem mode with downloaded stems
+  // Stem toggles on the main screen: no reload, playback keeps going, smooth return.
   await page.keyboard.press('Escape');
   await sleep(300);
-  await page.getByRole('button', { name: 'Stems' }).click();
-  await sleep(2500);
-  const stemPanel = await page.locator('.lab-stem-row').count();
-  await page.screenshot({ path: 'stems.png' });
-  console.log(JSON.stringify({ stemRows: stemPanel }));
+  await page.evaluate(() => { window.__noReload = 1; });
+  // The short test song has ended by now: seek near the start and play.
+  await page.evaluate(() => { const el = document.querySelector('#seek'); el.value = '2'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  const play = page.getByRole('button', { name: /^Play/ });
+  if (await play.count()) await play.first().click();
+  await sleep(800);
+  const seekAt = () => page.evaluate(() => Number(document.querySelector('#seek').value));
+  const drums = page.locator('.lab-stem-chip', { hasText: 'Drums' });
+  const before = { disabled: await drums.isDisabled(), note: await page.locator('.lab-stem-note').innerText() };
+  const s0 = await seekAt();
+  await drums.click();
+  await sleep(1500);
+  const inStems = { pressed: await drums.getAttribute('aria-pressed'), note: await page.locator('.lab-stem-note').innerText(), advanced: (await seekAt()) > s0 };
+  await page.screenshot({ path: 'stems_main.png' });
+  await page.getByRole('button', { name: /^Loop/ }).click();
+  await sleep(600);
+  await page.getByRole('button', { name: /^Loop/ }).click();
+  await sleep(600);
+  const s1 = await seekAt();
+  await drums.click();
+  await sleep(1200);
+  const back = { pressed: await drums.getAttribute('aria-pressed'), note: await page.locator('.lab-stem-note').innerText(), advanced: (await seekAt()) > s1 };
+  const loading = await page.evaluate(() => document.body.innerText.includes('Loading'));
+  console.log(JSON.stringify({ before, inStems, back, stillSamePage: await page.evaluate(() => window.__noReload === 1), loadingShown: loading }));
   // Add-on off
   const p2 = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await p2.goto('http://127.0.0.1:4173/?addon=off');

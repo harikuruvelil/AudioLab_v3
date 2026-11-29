@@ -21,14 +21,41 @@ export function PlayerAddon({
   const view = useSource(addon.subscribe.bind(addon), addon.getView());
   const status = useSource(sync.subscribe.bind(sync), sync.status);
   const [flash, setFlash] = useState(false);
-  const [hasStems, setHasStems] = useState(false);
+  const [names, setNames] = useState<string[]>([]);
+  const [, setTick] = useState(0);
+  useEffect(() => stems.subscribe(() => setTick((t) => t + 1)), [stems]);
+  const song = addon.songFor(playback.trackId);
   useEffect(() => {
     let live = true;
-    void stems.available(playback.trackId).then((found) => live && setHasStems(!!found));
+    void stems.namesFor(playback.trackId).then((found) => live && setNames(found));
     return () => {
       live = false;
     };
-  }, [stems, playback.trackId, status.processing, view.mode]);
+  }, [stems, playback.trackId, status.processing, status.pendingSongs, status.lastOkMs, song?.assets_ready, view.mode]);
+  const stemState = view.stems;
+  const audible = (name: string) =>
+    !stemState ? true : stemState.solo ? stemState.solo === name : !stemState.muted.includes(name);
+  const stemNote = names.length
+    ? stems.isLoading
+      ? "Loading stems…"
+      : stemState
+        ? "Stem mix · tap a stem to bring it back"
+        : "Original · tap a stem to turn it off"
+    : !song
+      ? "Stems: preparing this song"
+      : song.status === "local" || song.status === "uploading"
+        ? !status.configured
+          ? "Stems: connect your PC in Lab"
+          : status.online === false
+            ? "Stems: waiting for your PC"
+            : "Stems: sending to your PC"
+        : song.status === "failed"
+          ? "Stems: PC couldn't process this song"
+          : song.assets_ready
+            ? "Stems: none for this song"
+            : song.status === "done"
+              ? "Stems: downloading"
+              : `Stems: processing on PC${song.stage ? ` (${song.stage})` : ""}`;
   const pc = !status.configured ? "unset" : status.online === true ? "online" : status.online === false ? "offline" : "unset";
   const toggleLoop = () => {
     if (view.loop) {
@@ -89,23 +116,26 @@ export function PlayerAddon({
         >
           {view.loop ? "Loop on" : "Loop"}
         </button>
-        <button
-          type="button"
-          className="glass-button is-compact"
-          aria-pressed={view.mode === "stems"}
-          disabled={!playback.isReady || (!hasStems && view.mode !== "stems")}
-          title={hasStems ? "Stem player" : "Stems appear after your PC processes this song"}
-          onClick={async () => {
-            if (view.mode === "stems") await stems.exit();
-            else {
-              const error = await stems.enter();
-              if (error) notify(error);
-              else onOpenLab();
-            }
-          }}
-        >
-          Stems
-        </button>
+      </div>
+      <div className="lab-stems" aria-label="Stems">
+        <div className="lab-stem-chips">
+          {(names.length ? names : ["vocals", "drums", "bass", "other"]).map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="glass-button is-compact lab-stem-chip"
+              aria-pressed={!!names.length && audible(name)}
+              disabled={!names.length || !playback.isReady || stems.isLoading || view.mode === "ab_test"}
+              onClick={async () => {
+                const error = await stems.toggle(name);
+                if (error) notify(error);
+              }}
+            >
+              {name[0].toUpperCase() + name.slice(1)}
+            </button>
+          ))}
+        </div>
+        <p className="lab-stem-note">{stemNote}</p>
       </div>
     </div>
   );

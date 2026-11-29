@@ -15,7 +15,7 @@ def phone(ctx: StepContext) -> StepResult:
     for name, path in stems.items():
         target = out / f"{name}.m4a"
         if not target.exists():
-            run([ffmpeg(), "-v", "error", "-y", "-i", str(path), "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
+            run([ffmpeg(), "-v", "error", "-y", "-i", str(path), "-c:a", "aac", "-b:a", "256k", "-ar", "44100",
                  "-movflags", "+faststart", str(target)])
     structure = read_json(ctx.analysis_dir / "structure.json")
     frames = pd.read_parquet(ctx.analysis_dir / "features.parquet")
@@ -44,5 +44,5 @@ def phone(ctx: StepContext) -> StepResult:
     }
     target = ctx.song_dir / "analysis_phone.json"
     write_json(target, analysis)
-    return StepResult(model="aac-160k+analysis_phone", version="phone-v1", path=str(target),
+    return StepResult(model="aac-256k+analysis_phone", version="phone-v2", path=str(target),
                       extra={"stems": analysis["stems"]})
