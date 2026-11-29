@@ -200,14 +200,20 @@ export class SyncQueue {
         "meta",
         JSON.stringify({ track_id: song.track_id, file_hash: song.file_hash, filename: song.filename }),
       );
-      form.append("file", blob, song.filename);
+      // iOS Safari can send an IndexedDB-backed Blob as an empty part, which the
+      // PC rejects (422). Copy the bytes into a fresh in-memory Blob first.
+      const bytes = await blob.arrayBuffer();
+      form.append("file", new Blob([bytes], { type: blob.type || "application/octet-stream" }), song.filename);
       try {
         const response = await this.request(
           "/v1/songs",
           { method: "POST", body: form },
           this.options.uploadTimeoutMs ?? 300_000,
         );
-        if (!response.ok) throw new Error(`upload ${response.status}`);
+        if (!response.ok) {
+          const detail = (await response.text().catch(() => "")).slice(0, 160);
+          throw new Error(`upload ${response.status}${detail ? `: ${detail}` : ""}`);
+        }
         await this.applyServerSong(song, await response.json());
       } catch (error) {
         await this.saveSong({ ...song, status: "local", error: describe(error) });

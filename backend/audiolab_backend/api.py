@@ -9,7 +9,11 @@ import re
 import tempfile
 from pathlib import Path
 
+import logging
+
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -44,6 +48,16 @@ def create_app(settings: Settings | None = None, db: Database | None = None, que
         allow_headers=["Authorization", "Content-Type"],
         max_age=86400,
     )
+
+    log = logging.getLogger("audiolab.api")
+
+    @app.exception_handler(RequestValidationError)
+    async def bad_request(request: Request, exc: RequestValidationError):
+        # Log what was missing (never the body) so phone upload problems are visible.
+        problems = [{"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()]
+        log.warning("422 %s %s content-type=%s length=%s problems=%s", request.method, request.url.path,
+                    request.headers.get("content-type", "")[:60], request.headers.get("content-length"), problems)
+        return JSONResponse({"detail": problems}, status_code=422)
 
     def auth(request: Request) -> None:
         header = request.headers.get("authorization", "")
