@@ -35,8 +35,10 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 
 It creates `.venv` (Python 3.10), installs PyTorch for CUDA 12.8 (needed by the RTX 5060 Ti), the models' packages and `fpcalc`, runs the tests and prints the **phone key**. Caches go to `G:\AudioLab_data\cache` to keep C: free.
 
-**Disk:** about 5-8 GB of models (downloaded on first use), about 130 MB per song (FLAC stems + phone copies + analysis).
-**Time:** roughly 2-4 minutes per 4-minute song on the RTX 5060 Ti (the first song is slower while models download). Real times are logged per step in `<data>/backend.log`.
+**Disk:** about 4.1 GB of models (downloaded on first use), 5.6 GB for the Python environment, and about 25 MB per song-minute plus the original file. The pip cache (`<data>\cache\pip`, about 3 GB) is safe to delete after setup.
+**Time (measured on the RTX 5060 Ti, 2026-11-29):** a 2:08 song took 164 s: separate 63 s, embed 89 s (includes first CLAP download), phone 8 s, features 2 s, structure 1.5 s. Expect about 2-3 minutes per song once models are cached. Real times are logged per step in `<data>/backend.log`.
+
+**Windows note:** allin1 installs but can't import (madmom/natten have no Windows wheels), so sections are labelled A/B/C by the fallback instead of verse/chorus.
 
 ## Phone connection (Tailscale)
 

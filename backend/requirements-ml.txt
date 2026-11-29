@@ -1,7 +1,7 @@
 # Models (large downloads). PyTorch itself is installed first by setup.ps1
 # from the CUDA 12.8 index, which the RTX 5060 Ti (Blackwell) needs.
 audio-separator[gpu]>=0.30
-transformers>=4.44
+transformers>=4.44,<5  # 5.x returns no hidden_states for MERT
 nnAudio>=0.3.3
 laion-clap>=1.1.6
 beat-this @ https://github.com/CPJKU/beat_this/archive/main.zip

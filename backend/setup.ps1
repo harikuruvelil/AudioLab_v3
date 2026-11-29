@@ -22,11 +22,18 @@ $py = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 
 if (-not $SkipModels) {
   # CUDA 12.8 build of PyTorch: required for RTX 50-series (Blackwell) GPUs.
-  & $py -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
-  & $py -m pip install -r requirements-ml.txt
-  # allin1 (verse/chorus labels) is optional and often fails to build on Windows. The pipeline falls back without it.
-  & $py -m pip install allin1
-  if ($LASTEXITCODE -ne 0) { Write-Warning "allin1 did not install: sections will be labelled A/B/C instead of names." }
+  # constraints-torch.txt stops later installs from swapping in a CPU build.
+  $cu = "https://download.pytorch.org/whl/cu128"
+  & $py -m pip install -r constraints-torch.txt --index-url $cu --extra-index-url https://pypi.org/simple
+  & $py -m pip install -r requirements-ml.txt -c constraints-torch.txt --extra-index-url $cu
+  # allin1 (verse/chorus labels) is optional. On Windows it installs but cannot import
+  # (madmom and natten have no Windows wheels). The pipeline falls back to A/B/C labels.
+  & $py -m pip install allin1 -c constraints-torch.txt --extra-index-url $cu
+  $ErrorActionPreference = "Continue"
+  & $py -c "import allin1" 2>&1 | Out-Null
+  $ok = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = "Stop"
+  if (-not $ok) { Write-Warning "allin1 cannot be imported: sections will be labelled A/B/C instead of names." }
   & $py -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 }
 

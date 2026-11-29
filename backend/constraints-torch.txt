@@ -1,0 +1,6 @@
+# Keep the CUDA 12.8 PyTorch build. Without this, laion-clap pulls torchvision
+# from PyPI and pip swaps torch for a CPU-only build. RTX 50-series needs cu128.
+torch==2.11.0+cu128
+torchaudio==2.11.0+cu128
+torchvision==0.26.0+cu128
+setuptools<82
