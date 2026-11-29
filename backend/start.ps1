@@ -8,7 +8,10 @@ $env:PATH = "$env:AUDIOLAB_DATA\bin;$env:PATH"
 $ts = "C:\Program Files\Tailscale\tailscale.exe"
 if (Test-Path $ts) {
   # Private HTTPS for devices on your tailnet only (not Funnel, not public).
-  & $ts serve --bg 8765 | Out-Null
+  # If Serve/HTTPS isn't enabled on the tailnet yet, this command prints a link and
+  # waits forever. Give it 15 s, then carry on so the backend still starts locally.
+  $p = Start-Process -FilePath $ts -ArgumentList "serve","--bg","8765" -WindowStyle Hidden -PassThru
+  if (-not $p.WaitForExit(15000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 }
 # Free port 8765 if an old backend is still holding it (Stop-ScheduledTask
 # stops this script but can leave its python child running).
