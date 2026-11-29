@@ -1,0 +1,374 @@
+/* Viewport, modal and power rules. Component styling lives in styles.css. */
+
+/* ─── modal sheet: fixed header, one scrolling body, keyboard-aware ─── */
+.v2-dialog {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  padding: 0 max(8px, env(safe-area-inset-right)) 8px
+    max(8px, env(safe-area-inset-left));
+  width: min(100%, 640px);
+  max-width: 100%;
+  max-height: calc(
+    var(--sheet-height, 100dvh) - max(12px, env(safe-area-inset-top))
+  );
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  color: var(--label);
+  top: auto;
+  bottom: max(
+    0px,
+    calc(100dvh - var(--sheet-height, 100dvh) - var(--sheet-top, 0px))
+  );
+}
+.v2-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+[data-appearance="light"] .v2-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.24);
+}
+.v2-sheet {
+  max-height: calc(
+    var(--sheet-height, 100dvh) - max(12px, env(safe-area-inset-top)) - 8px
+  );
+}
+.v2-sheet-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scroll-padding: 16px;
+}
+.v2-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.v2-dark-screen {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: calc(14px + env(safe-area-inset-top))
+    calc(14px + env(safe-area-inset-right))
+    calc(14px + env(safe-area-inset-bottom))
+    calc(14px + env(safe-area-inset-left));
+}
+.v2-dark-screen::backdrop {
+  background: #000;
+}
+
+/* ─── power: no keyframe animation anywhere in the app ─── */
+.app-root *,
+.app-root *::before,
+.app-root *::after {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+/* ─── accessibility preferences ─── */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabbar-capsule,
+  .toast,
+  .v2-update {
+    background-color: color-mix(in srgb, var(--m0) 86%, #fff 10%);
+  }
+  .v2-sheet {
+    background-color: color-mix(in srgb, var(--m0) 94%, #fff 4%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .toolbar-capsule,
+  .np-art {
+    background: color-mix(in srgb, var(--m0) 88%, #fff 8%);
+  }
+  .tabbar-capsule,
+  .toast,
+  .v2-update,
+  .v2-sheet {
+    background-color: color-mix(in srgb, var(--m0) 92%, #fff 6%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  [data-appearance="light"] .glass,
+  [data-appearance="light"] .toolbar-capsule {
+    background: color-mix(in srgb, var(--m0) 45%, #fff);
+  }
+  [data-appearance="light"] .np-art:not(.is-off) {
+    background: #1c1c1e;
+  }
+  [data-appearance="light"] .tabbar-capsule,
+  [data-appearance="light"] .toast,
+  [data-appearance="light"] .v2-update,
+  [data-appearance="light"] .v2-sheet {
+    background-color: color-mix(in srgb, var(--m0) 35%, #f2f2f4);
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --label-2: rgba(255, 255, 255, 0.9);
+    --label-3: rgba(255, 255, 255, 0.76);
+    --hairline: rgba(255, 255, 255, 0.34);
+    --control-edge: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+  }
+  .app-root[data-appearance="light"] {
+    --label-2: rgba(0, 0, 0, 0.86);
+    --label-3: rgba(0, 0, 0, 0.72);
+    --hairline: rgba(0, 0, 0, 0.32);
+    --control-edge: inset 0 0 0 1.5px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* ─── small phones ─── */
+@media (max-width: 380px) {
+  :root {
+    --gutter: 14px;
+  }
+  .screen-header {
+    gap: 8px;
+  }
+  .screen-title {
+    font-size: 28px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toolbar-button {
+    width: 40px;
+  }
+  .now-playing-title {
+    font-size: 22px;
+  }
+  .transport-skip {
+    width: 54px;
+    height: 54px;
+  }
+  .transport-skip svg {
+    width: 34px;
+    height: 34px;
+  }
+  .transport-play {
+    width: 74px;
+    height: 74px;
+  }
+  .transport-play svg {
+    width: 36px;
+    height: 36px;
+  }
+  .transport-mode {
+    width: 42px;
+    height: 42px;
+  }
+  .speed-value {
+    font-size: 34px;
+  }
+  .v2-sheet-scroll {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .chip {
+    padding: 0 4px;
+    font-size: 14px;
+  }
+  .track-actions {
+    gap: 4px;
+  }
+}
+@media (max-height: 640px) and (orientation: portrait) {
+  .screen {
+    gap: 12px;
+  }
+  .np-art {
+    height: 150px;
+  }
+  .np-art.is-off {
+    height: 110px;
+  }
+  .now-playing-text {
+    margin-top: 14px;
+  }
+  .now-playing-title {
+    font-size: 20px;
+  }
+}
+
+/* ─── wider sheets fit all four presets on one row ─── */
+@media (min-width: 560px) {
+  .chip-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .chip-grid.chip-grid--three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .theme-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .theme-option {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 10px;
+  }
+}
+
+/* ─── landscape phones: scope beside the controls, speed alongside ─── */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root {
+    --column: 1080px;
+    --tabbar-space: calc(80px + env(safe-area-inset-bottom));
+  }
+  .app-main {
+    padding-top: calc(env(safe-area-inset-top) + 8px);
+  }
+  .player-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 10px 16px;
+  }
+  .player-screen > .screen-header {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+  .screen-title,
+  .screen-title.is-brand {
+    font-size: 26px;
+  }
+  .now-playing {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "art text"
+      "art seek"
+      "art transport";
+    grid-template-rows: auto auto 1fr;
+    gap: 4px 16px;
+  }
+  .np-art,
+  .np-art.is-off {
+    grid-area: art;
+    height: clamp(150px, calc(100dvh - var(--tabbar-space) - 82px), 300px);
+  }
+  .now-playing-text {
+    grid-area: text;
+    margin-top: 2px;
+  }
+  .now-playing .seek {
+    grid-area: seek;
+    margin-top: 2px;
+  }
+  .now-playing .transport {
+    grid-area: transport;
+    align-self: start;
+    margin-top: 0;
+  }
+  .now-playing-title {
+    font-size: 19px;
+  }
+  .now-playing-subtitle {
+    font-size: 15px;
+  }
+  .transport-mode {
+    width: 38px;
+    height: 38px;
+  }
+  .transport-skip {
+    width: 46px;
+    height: 46px;
+  }
+  .transport-skip svg {
+    width: 30px;
+    height: 30px;
+  }
+  .transport-play {
+    width: 60px;
+    height: 60px;
+  }
+  .transport-play svg {
+    width: 30px;
+    height: 30px;
+  }
+  .speed-card {
+    margin-top: 0;
+    padding: 14px 14px 12px;
+  }
+  .speed-value {
+    font-size: 32px;
+  }
+  .library-screen {
+    max-width: 720px;
+  }
+  .tabbar {
+    padding-top: 14px;
+    padding-bottom: max(8px, calc(env(safe-area-inset-bottom) - 10px));
+  }
+  .tabbar-capsule {
+    width: min(100%, 280px);
+  }
+  .tabbar-button {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .tabbar-button svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ─── wide screens: speed beside now playing ─── */
+@media (min-width: 960px) and (min-height: 521px) {
+  :root {
+    --column: 1080px;
+    --gutter: 28px;
+  }
+  .player-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 18px 28px;
+  }
+  .player-screen > .screen-header {
+    grid-column: 1 / -1;
+  }
+  .np-art {
+    height: clamp(240px, calc(100dvh - 464px), 460px);
+  }
+  .speed-card {
+    margin-top: 0;
+  }
+  .library-screen {
+    max-width: 720px;
+  }
+}
+
+/* ─── desktop: floating sheet with a sensible height ─── */
+@media (min-width: 768px) and (min-height: 700px) {
+  .v2-dialog {
+    padding-bottom: 24px;
+  }
+  .v2-sheet {
+    max-height: min(
+      820px,
+      calc(var(--sheet-height, 100dvh) - max(12px, env(safe-area-inset-top)) - 48px)
+    );
+  }
+}
