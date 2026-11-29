@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Oscilloscope } from "./Oscilloscope";
 import {
   ICON_QUEUE,
@@ -36,6 +36,7 @@ export function PlayerScreen({
   onPrev,
   onNext,
   onSheet,
+  addonSlot,
 }: {
   engine: TapeAudioEngine;
   playback: PlaybackState;
@@ -52,6 +53,8 @@ export function PlayerScreen({
   onPrev: () => void;
   onNext: () => void;
   onSheet: (sheet: "queue" | "audio" | "appearance") => void;
+  /** v3 listening add-on strip; null when the add-on is off. */
+  addonSlot?: ReactNode;
 }) {
   const [scrub, setScrub] = useState<number | null>(null);
   const quality = playback.quality;
@@ -254,6 +257,7 @@ export function PlayerScreen({
           </button>
         </div>
       </div>
+      {addonSlot}
       <div className="glass speed-card">
         <div className="speed-head">
           <label htmlFor="speed" className="speed-label">

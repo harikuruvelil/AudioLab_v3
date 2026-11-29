@@ -1,0 +1,122 @@
+/* Listening add-on: reuses the app's glass, group, row and button styles. */
+.lab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 14px 16px 16px;
+}
+.lab-hit {
+  width: 100%;
+  min-height: 72px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-radius: 22px;
+}
+.lab-hit .lab-hit-count {
+  margin-left: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.lab-hit.is-flash {
+  transform: scale(0.97);
+}
+.lab-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.lab-chips .glass-button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent, #001018);
+}
+.lab-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #8a8f99;
+  vertical-align: middle;
+}
+.lab-dot[data-state="online"] {
+  background: #4ade80;
+}
+.lab-dot[data-state="offline"] {
+  background: #f87171;
+}
+.lab-volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lab-volume .range {
+  flex: 1;
+}
+.lab-volume-value {
+  min-width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.lab-stem-row {
+  display: grid;
+  grid-template-columns: 4.6em auto auto 1fr 3.4em;
+  gap: 8px;
+  align-items: center;
+}
+.lab-stem-row .range {
+  min-width: 0;
+}
+.lab-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  font-size: 0.92rem;
+}
+.lab-kv dt {
+  opacity: 0.7;
+}
+.lab-kv dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.lab-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font: inherit;
+}
+.lab-ab-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.lab-ab-buttons .is-wide {
+  grid-column: 1 / -1;
+}
+.lab-song-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.lab-song-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+}
+.lab-song-list li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

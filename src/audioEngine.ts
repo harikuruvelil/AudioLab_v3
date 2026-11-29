@@ -21,6 +21,35 @@ import type {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 type Listener = (state: PlaybackState) => void;
+/** v3: low-level transitions for optional observers (the listening add-on). */
+export type EngineAction =
+  | { type: "load"; trackId: string }
+  | { type: "loaded"; trackId: string; duration: number }
+  | { type: "play"; position: number }
+  | { type: "pause"; position: number }
+  | { type: "seek"; from: number; to: number }
+  | { type: "rate"; from: number; to: number; position: number }
+  | { type: "volume"; from: number; to: number }
+  | { type: "eq" }
+  | { type: "reverb" }
+  | { type: "source"; external: boolean; position: number }
+  | { type: "context"; state: string }
+  | { type: "ended"; position: number }
+  | { type: "cleared"; trackId: string | null };
+/** v3: a replacement buffered source, e.g. several sample-locked stems. */
+export interface ExternalSource {
+  readonly duration: number;
+  start(
+    context: AudioContext,
+    destination: AudioNode,
+    when: number,
+    offset: number,
+    rate: number,
+    onEnded: () => void,
+  ): void;
+  stop(): void;
+  setRate(rate: number, when: number): void;
+}
 
 export class TapeAudioEngine {
   private context: AudioContext | null = null;
@@ -40,6 +69,10 @@ export class TapeAudioEngine {
   private contextPromise: Promise<void> | null = null;
   private decodeTail: Promise<void> = Promise.resolve();
   private listeners = new Set<Listener>();
+  private actions = new Set<(action: EngineAction) => void>();
+  private external: ExternalSource | null = null;
+  private externalRun = 0;
+  private lastBlob: Blob | null = null;
   private errors = new Set<(message: string) => void>();
   private ended = new Set<() => void>();
   private generation = 0;
@@ -75,6 +108,7 @@ export class TapeAudioEngine {
     reverbEnabled: false,
     reverbPresetId: "off",
     reverbWet: 0.25,
+    volume: 1,
     eqEnabled: false,
     eqBands: createDefaultEqBands(),
     eqPresetName: "Flat",
@@ -116,6 +150,28 @@ export class TapeAudioEngine {
       this.ended.delete(listener);
     };
   }
+  /** v3: observers never affect playback; their errors are swallowed. */
+  onAction(listener: (action: EngineAction) => void) {
+    this.actions.add(listener);
+    return () => {
+      this.actions.delete(listener);
+    };
+  }
+  private act(action: EngineAction) {
+    this.actions.forEach((listener) => {
+      try {
+        listener(action);
+      } catch {
+        /* observer failure must never block playback */
+      }
+    });
+  }
+  getContext = () => this.context;
+  getPosition = () => this.position();
+  hasExternalSource = () => this.external !== null;
+  private get buffered() {
+    return this.state.backend === "buffer" || this.external !== null;
+  }
   getAnalyserNode = () => this.analyser;
   getSnapshot = () => this.snapshot();
   private error(message: string) {
@@ -128,7 +184,7 @@ export class TapeAudioEngine {
     }
   }
   private position() {
-    if (this.state.backend === "stream")
+    if (!this.buffered)
       return this.media?.currentTime ?? this.anchorPosition;
     return clamp(
       this.anchorPosition +
@@ -233,6 +289,7 @@ export class TapeAudioEngine {
         this.setVisualizationVisible(this.renderVisible);
       })();
       ctx.onstatechange = () => {
+        this.act({ type: "context", state: ctx.state });
         if (ctx.state === "running" && this.state.isPlaying) this.startClock();
         this.emit();
       };
@@ -311,7 +368,7 @@ export class TapeAudioEngine {
     this.dry.gain.setTargetAtTime(1 - wet, now, 0.025);
     this.wet.gain.setTargetAtTime(wet, now, 0.025);
     this.master.gain.setTargetAtTime(
-      10 ** (-this.state.headroomDb / 20),
+      10 ** (-this.state.headroomDb / 20) * this.state.volume,
       now,
       0.015,
     );
@@ -357,8 +414,11 @@ export class TapeAudioEngine {
     this.media?.pause();
     this.stopClock();
     this.buffer = null;
+    this.external = null;
+    this.lastBlob = blob;
     this.anchorPosition = 0;
     this.sourceRate = null;
+    this.act({ type: "load", trackId });
     this.state = {
       ...this.state,
       trackId,
@@ -407,6 +467,7 @@ export class TapeAudioEngine {
       this.state.loading = false;
       this.state.isReady = true;
       this.emit();
+      this.act({ type: "loaded", trackId, duration: this.state.duration });
       if (this.state.reverbEnabled && this.state.reverbPresetId !== "off")
         void this.setReverbPreset(this.state.reverbPresetId);
       if (intent === this.intent) await this.play();
@@ -480,7 +541,7 @@ export class TapeAudioEngine {
       this.disposed
     )
       return;
-    if (this.media && this.state.backend === "stream") {
+    if (this.media && !this.buffered) {
       if (this.media.ended || this.media.currentTime >= this.state.duration)
         this.media.currentTime = 0;
       this.media.playbackRate = this.state.rate;
@@ -496,16 +557,19 @@ export class TapeAudioEngine {
       );
     this.state.isPlaying = true;
     this.emit();
+    this.act({ type: "play", position: this.position() });
     this.startClock();
   }
   pause() {
     ++this.intent;
+    const wasPlaying = this.state.isPlaying;
     this.anchorPosition = this.position();
     this.media?.pause();
     this.stopSource();
     this.state.isPlaying = false;
     this.stopClock();
     this.emit();
+    if (wasPlaying) this.act({ type: "pause", position: this.anchorPosition });
     this.scheduleSuspend();
   }
   stop() {
@@ -517,8 +581,8 @@ export class TapeAudioEngine {
   seek(seconds: number) {
     if (!this.state.isReady) return;
     const target = clamp(seconds, 0, this.state.duration);
-    if (this.media && this.state.backend === "stream")
-      this.media.currentTime = target;
+    const from = this.position();
+    if (this.media && !this.buffered) this.media.currentTime = target;
     else {
       const playing = this.state.isPlaying;
       this.stopSource();
@@ -526,19 +590,82 @@ export class TapeAudioEngine {
       if (playing) this.startSource(target);
     }
     this.emit();
+    this.act({ type: "seek", from, to: target });
   }
   setRate(rate: number) {
+    const from = this.state.rate;
     this.anchorPosition = this.position();
     this.anchorTime = this.context?.currentTime ?? 0;
     this.state.rate = clamp(rate, 0.5, 1.5);
     this.source?.playbackRate.setValueAtTime(this.state.rate, this.anchorTime);
+    this.external?.setRate(this.state.rate, this.anchorTime);
     if (this.media) this.media.playbackRate = this.state.rate;
     this.emit();
+    if (from !== this.state.rate)
+      this.act({
+        type: "rate",
+        from,
+        to: this.state.rate,
+        position: this.anchorPosition,
+      });
+  }
+  /** v3: in-app volume (0 to 1), applied after headroom. */
+  setVolume(value: number) {
+    const from = this.state.volume;
+    this.state.volume = clamp(value, 0, 1);
+    this.updateMix();
+    this.emit();
+    if (from !== this.state.volume)
+      this.act({ type: "volume", from, to: this.state.volume });
+  }
+  /**
+   * v3: swap the track's own source for an external buffered source (stems)
+   * at the same song position, or back again with null.
+   */
+  async setExternalSource(source: ExternalSource | null) {
+    if (!this.state.isReady || !this.context || this.external === source)
+      return false;
+    const generation = this.generation;
+    const playing = this.state.isPlaying;
+    const position = this.position();
+    ++this.intent;
+    this.media?.pause();
+    this.stopSource();
+    this.anchorPosition = position;
+    this.external = source;
+    if (source && this.state.backend === "buffer") this.buffer = null;
+    if (!source && this.state.backend === "buffer" && !this.buffer) {
+      const blob = this.lastBlob;
+      this.state.isPlaying = false;
+      this.state.loading = true;
+      this.emit();
+      const buffer = blob ? await this.decodeSerially(blob, generation) : null;
+      this.state.loading = false;
+      if (!buffer || generation !== this.generation || this.disposed) {
+        this.emit();
+        return false;
+      }
+      this.buffer = buffer;
+    }
+    if (playing) {
+      if (this.buffered) this.startSource(position);
+      else if (this.media) {
+        this.media.currentTime = position;
+        this.media.playbackRate = this.state.rate;
+        await this.media.play().catch(() => {});
+      }
+      this.state.isPlaying = true;
+      this.startClock();
+    }
+    this.emit();
+    this.act({ type: "source", external: !!source, position });
+    return true;
   }
   setEqEnabled(enabled: boolean) {
     this.state.eqEnabled = enabled;
     this.updateMix();
     this.emit();
+    this.act({ type: "eq" });
   }
   setEqBands(bands: readonly EqBand[], preset: EqPresetName | null = null) {
     this.state.eqBands = sanitizeEqBands(bands);
@@ -546,6 +673,7 @@ export class TapeAudioEngine {
     this.applyFilters();
     this.updateMix();
     this.emit();
+    this.act({ type: "eq" });
   }
   setEqPreset(preset: EqPresetName) {
     this.setEqBands(applyEqPreset(createDefaultEqBands(), preset), preset);
@@ -566,12 +694,14 @@ export class TapeAudioEngine {
     this.irLoading = false;
     this.updateMix();
     this.emit();
+    this.act({ type: "reverb" });
     if (enabled) void this.setReverbPreset(this.state.reverbPresetId);
   }
   setReverbWet(value: number) {
     this.state.reverbWet = clamp(value, 0, 0.6);
     this.updateMix();
     this.emit();
+    this.act({ type: "reverb" });
   }
   async setReverbPreset(preset: ReverbPresetId) {
     const token = ++this.irGeneration;
@@ -581,6 +711,7 @@ export class TapeAudioEngine {
     this.irLoading = false;
     this.updateMix();
     this.emit();
+    this.act({ type: "reverb" });
     if (preset === "off" || !this.state.reverbEnabled || !this.context) return;
     this.irLoading = true;
     this.emit();
@@ -629,7 +760,24 @@ export class TapeAudioEngine {
     }
   }
   private startSource(offset: number) {
-    if (!this.buffer || !this.context) return;
+    if (!this.context) return;
+    if (this.external) {
+      const run = ++this.externalRun;
+      this.anchorPosition = offset;
+      this.anchorTime = this.context.currentTime;
+      this.external.start(
+        this.context,
+        this.input!,
+        this.anchorTime,
+        offset,
+        this.state.rate,
+        () => {
+          if (run === this.externalRun) this.handleEnded();
+        },
+      );
+      return;
+    }
+    if (!this.buffer) return;
     const source = this.context.createBufferSource();
     source.buffer = this.buffer;
     source.playbackRate.value = this.state.rate;
@@ -647,6 +795,10 @@ export class TapeAudioEngine {
     this.source = source;
   }
   private stopSource() {
+    if (this.external) {
+      ++this.externalRun;
+      this.external.stop();
+    }
     if (this.source) {
       this.source.onended = null;
       try {
@@ -661,6 +813,7 @@ export class TapeAudioEngine {
     this.anchorPosition = this.state.duration;
     this.stopClock();
     this.emit();
+    this.act({ type: "ended", position: this.anchorPosition });
     this.ended.forEach((listener) => listener());
     this.scheduleSuspend();
   }
@@ -688,6 +841,7 @@ export class TapeAudioEngine {
   }
   clearTrack(id?: string) {
     if (id && id !== this.state.trackId) return;
+    const cleared = this.state.trackId;
     ++this.generation;
     ++this.intent;
     this.pendingMetadata?.();
@@ -701,6 +855,8 @@ export class TapeAudioEngine {
     this.objectUrl = null;
     this.anchorPosition = 0;
     this.sourceRate = null;
+    this.external = null;
+    this.lastBlob = null;
     this.state = {
       ...this.state,
       trackId: null,
@@ -709,6 +865,7 @@ export class TapeAudioEngine {
       duration: 0,
     };
     this.emit();
+    this.act({ type: "cleared", trackId: cleared });
   }
   async dispose() {
     this.clearTrack();
@@ -719,6 +876,7 @@ export class TapeAudioEngine {
     this.irCache.clear();
     this.irTasks.clear();
     this.listeners.clear();
+    this.actions.clear();
     this.errors.clear();
     this.ended.clear();
     if (this.context) {

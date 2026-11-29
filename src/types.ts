@@ -62,6 +62,8 @@ export interface PlaybackState {
   reverbEnabled: boolean;
   reverbPresetId: ReverbPresetId;
   reverbWet: number;
+  /** v3 in-app volume, 0 to 1 (1 = unchanged v2 behaviour). */
+  volume: number;
   eqEnabled: boolean;
   eqBands: EqBand[];
   eqPresetName: EqPresetName | null;

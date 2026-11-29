@@ -33,6 +33,11 @@ import {
   ICON_WAVEFORM,
 } from "./components/Icons";
 import { applyUpdate } from "./updates";
+// v3 listening add-on (one switch: src/addon/flag.ts).
+import { ADDON_ENABLED, createListening } from "./addon";
+import type { StartHow } from "./addon/events";
+import { PlayerAddon } from "./addon/ui/PlayerAddon";
+import { LabSheet } from "./addon/ui/LabSheet";
 import type {
   EqBand,
   EqPresetName,
@@ -183,12 +188,15 @@ export default function App() {
       void value.setReverbPreset(initial.reverbPreset);
     return value;
   });
+  const [listening] = useState(() =>
+    ADDON_ENABLED ? createListening(engine, getTrackBlob) : null,
+  );
   const [playback, setPlayback] = useState(engine.getSnapshot);
   const [tracks, setTracks] = useState<TrackMeta[]>([]);
   const [tab, setTab] = useState<"player" | "library">("player");
-  const [sheet, setSheet] = useState<"audio" | "appearance" | "queue" | null>(
-    null,
-  );
+  const [sheet, setSheet] = useState<
+    "audio" | "appearance" | "queue" | "lab" | null
+  >(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [locked, setLocked] = useState(false);
   const [waveform, setWaveform] = useState(initial.waveform !== false);
@@ -261,7 +269,13 @@ export default function App() {
     );
   }, []);
   const playTrack = useCallback(
-    async (id: string, rememberPrevious = true, continueShuffle = false) => {
+    async (
+      id: string,
+      rememberPrevious = true,
+      continueShuffle = false,
+      how: StartHow = "picked",
+    ) => {
+      listening?.addon.noteIntent(id, how);
       const token = ++request.current;
       // Preserve activation before asynchronous storage access on iOS.
       const unlock = engine.unlock();
@@ -291,7 +305,7 @@ export default function App() {
         );
       }
     },
-    [engine, notify],
+    [engine, notify, listening],
   );
   const next = useCallback(
     async (auto = false) => {
@@ -307,7 +321,7 @@ export default function App() {
       const queued = values.queue.find((id) => ids.includes(id));
       if (queued) {
         setQueue((previous) => previous.slice(previous.indexOf(queued) + 1));
-        await playTrack(queued, true, true);
+        await playTrack(queued, true, true, auto ? "queue_next" : "skip_next");
         return;
       }
       let target: string | undefined;
@@ -343,7 +357,8 @@ export default function App() {
         target =
           ids[index + 1] ?? (values.repeat === "all" ? ids[0] : undefined);
       }
-      if (target) await playTrack(target, true, true);
+      if (target)
+        await playTrack(target, true, true, auto ? "auto_next" : "skip_next");
     },
     [engine, playTrack],
   );
@@ -381,9 +396,14 @@ export default function App() {
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pageshow", visibility);
       window.removeEventListener("audiolab-update-ready", update);
+      listening?.dispose();
       void engine.dispose();
     };
-  }, [engine, notify, refresh]);
+  }, [engine, notify, refresh, listening]);
+  useEffect(() => {
+    if (listening && tracks.length)
+      void listening.addon.syncLibrary(tracks).catch(() => {});
+  }, [listening, tracks]);
   const serialized = useMemo(
     () =>
       JSON.stringify({
@@ -453,7 +473,10 @@ export default function App() {
       play: () => {
         void engine.play().catch(() => notify("Tap Play to resume."));
       },
-      pause: () => engine.pause(),
+      pause: () => {
+        listening?.addon.notePauseSource("lock_screen");
+        engine.pause();
+      },
       nexttrack: () => {
         void nextRef.current();
       },
@@ -463,7 +486,7 @@ export default function App() {
           return;
         }
         const id = history.current.pop();
-        id ? void playTrack(id, false) : engine.seek(0);
+        id ? void playTrack(id, false, false, "previous") : engine.seek(0);
       },
       seekto: (details) => engine.seek(details.seekTime ?? 0),
       seekbackward: (details) =>
@@ -493,7 +516,7 @@ export default function App() {
         } catch {}
       }
     };
-  }, [engine, notify, playTrack]);
+  }, [engine, notify, playTrack, listening]);
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     const selectedFiles = Array.from(files);
@@ -682,13 +705,23 @@ export default function App() {
                 tracks[
                   tracks.findIndex((value) => value.id === playback.trackId) - 1
                 ]?.id;
-              if (previous) void playTrack(previous, false);
+              if (previous) void playTrack(previous, false, false, "previous");
               else engine.seek(0);
             }}
             onNext={() => {
               void next();
             }}
             onSheet={setSheet}
+            addonSlot={
+              listening && (
+                <PlayerAddon
+                  listening={listening}
+                  playback={playback}
+                  onOpenLab={() => setSheet("lab")}
+                  notify={notify}
+                />
+              )
+            }
           />
         )}
       </main>
@@ -721,10 +754,15 @@ export default function App() {
               ? "Audio settings"
               : sheet === "queue"
                 ? "Queue"
-                : "Display settings"
+                : sheet === "lab"
+                  ? "Listening lab"
+                  : "Display settings"
           }
           onClose={() => setSheet(null)}
         >
+          {sheet === "lab" && listening && (
+            <LabSheet listening={listening} tracks={tracks} notify={notify} />
+          )}
           {sheet === "audio" && (
             <>
               <Equalizer
@@ -968,7 +1006,7 @@ export default function App() {
                               previous.filter((_, i) => i !== index),
                             );
                             setSheet(null);
-                            void playTrack(id);
+                            void playTrack(id, true, false, "queue_pick");
                           }}
                         >
                           <span className="queue-index">{index + 1}</span>
