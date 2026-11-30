@@ -1,5 +1,6 @@
 import type { TapeAudioEngine } from "../audioEngine";
 import { ListeningAddon } from "./addon";
+import { startDiagnostics } from "./diagnostics";
 import { AbRunner } from "./abRunner";
 import { ListeningStore } from "./store";
 import { StemController } from "./stems/controller";
@@ -42,6 +43,7 @@ export function createListening(
     }
   });
   let disposed = false;
+  let stopDiagnostics: (() => void) | null = null;
   const wake = () => {
     if (!document.hidden) sync.kick(500);
   };
@@ -49,6 +51,7 @@ export function createListening(
     try {
       await navigator.storage?.persist?.().catch(() => false);
       await addon.init();
+      stopDiagnostics = await startDiagnostics(store, addon, engine, stems).catch(() => null);
       await sync.init();
       await variations.init();
       if (disposed) return;
@@ -70,6 +73,7 @@ export function createListening(
     dispose() {
       disposed = true;
       offLoad();
+      stopDiagnostics?.();
       addon.dispose();
       sync.stop();
       document.removeEventListener("visibilitychange", wake);

@@ -497,6 +497,10 @@ export class ListeningAddon {
     this.view = { ...this.view, stems };
     this.notify();
   }
+  /** App health facts (boots, reloads, memory estimates). Not listening behaviour. */
+  logDiag(type: "app_boot", data: Record<string, unknown>) {
+    this.write("event", type, data);
+  }
   logStemChange(type: "stem_solo" | "stem_change", data: Record<string, unknown>) {
     this.splitRange(this.engine.getPosition(), this.now(), type);
     this.write("event", type, data);

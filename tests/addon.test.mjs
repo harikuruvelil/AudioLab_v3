@@ -226,10 +226,15 @@ test("A/B enhanced clip is loudness-matched", () => {
   assert.equal(ab.loudnessTrimDb({}, { drums: 3 }), 0);
 });
 
-test("stem memory plan folds bass to mono before refusing", () => {
+test("stem memory plan stays small: bass mono at half rate, then folds, then refuses", () => {
   const names = ["vocals", "drums", "bass", "other"];
-  assert.deepEqual(memory.planStemDecode(names, 240, 44100).mono, []);
-  const long = memory.planStemDecode(names, 330, 44100);
-  assert.deepEqual([long.ok, long.mono], [true, ["bass"]]);
-  assert.equal(memory.planStemDecode(names, 900, 44100).ok, false);
+  const mb = 1024 * 1024;
+  // 4-min song with its original already taking 88 MiB of the 380 MiB budget.
+  const mid = memory.planStemDecode(names, 240, 48000, 380 * mb - 88 * mb);
+  assert.deepEqual([mid.ok, mid.mono, mid.half], [true, ["bass"], ["bass"]]);
+  assert.ok(mid.bytes <= 292 * mb);
+  // 5-min song: other and drums fold to mono to fit.
+  const long = memory.planStemDecode(names, 300, 48000, 380 * mb - 110 * mb);
+  assert.deepEqual([long.ok, long.mono], [true, ["bass", "other", "drums"]]);
+  assert.equal(memory.planStemDecode(names, 900, 48000, 212 * mb).ok, false);
 });

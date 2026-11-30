@@ -41,6 +41,7 @@ export const RELIABILITY: Record<string, Reliability> = {
   play_start: "lifecycle",
   session_start: "lifecycle",
   app_foreground: "lifecycle",
+  app_boot: "lifecycle",
   app_background: "lifecycle",
   audio_interruption: "lifecycle",
   track_imported: "lifecycle",

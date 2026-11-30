@@ -107,6 +107,12 @@ export class StemSource implements ExternalSource {
       gain.gain.setTargetAtTime(this.levels[name] ?? 1, now, 0.02),
     );
   }
+  /** Drop every reference to the decoded stems so the browser can free them now. */
+  release() {
+    this.stop();
+    this.buffers = [];
+    this.gains.clear();
+  }
   get playingCount() {
     return this.sources.length;
   }

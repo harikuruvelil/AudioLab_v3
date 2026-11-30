@@ -35,6 +35,10 @@ export class StemController {
   get active() {
     return !!this.source && this.engine.hasExternalSource();
   }
+  /** Decoded stem PCM currently held in memory. */
+  decodedBytes() {
+    return (this.loaded?.buffers ?? []).reduce((sum, b) => sum + b.length * b.numberOfChannels * 4, 0);
+  }
   get isLoading() {
     return !!this.loading;
   }
@@ -85,15 +89,18 @@ export class StemController {
       for (const name of names) {
         const blob = await this.addon.store.getAsset<Blob>(`${found.song.song_id}:stem:${name}`);
         if (!blob) return `Stem "${name}" is missing. It will download again on the next sync.`;
-        let buffer = await context.decodeAudioData(await blob.arrayBuffer());
-        if (plan.mono.includes(name) && buffer.numberOfChannels > 1) buffer = toMono(context, buffer);
+        const bytes = await blob.arrayBuffer();
+        const decoder = plan.half.includes(name) ? halfRateContext(context.sampleRate) ?? context : context;
+        let buffer = await decoder.decodeAudioData(bytes);
+        if (plan.mono.includes(name) && buffer.numberOfChannels > 1) buffer = toMono(decoder, buffer);
         buffers.push(buffer);
         if (this.engine.getSnapshot().trackId !== trackId) return null;
       }
       let shift = 0;
-      if (mix && mix.sampleRate === buffers[0].sampleRate && typeof mix.getChannelData === "function") {
+      const sameRate = buffers.filter((b) => mix && b.sampleRate === mix.sampleRate);
+      if (mix && sameRate.length && typeof mix.getChannelData === "function") {
         const at = Math.min(mix.duration * 0.35, Math.max(5, this.engine.getPosition()));
-        const result = estimateLag(mix.getChannelData(0), buffers.map((b) => b.getChannelData(0)), mix.sampleRate, at);
+        const result = estimateLag(mix.getChannelData(0), sameRate.map((b) => b.getChannelData(0)), mix.sampleRate, at);
         if (result.score > 0.5) shift = result.lag;
       }
       this.loaded = { trackId, names, buffers, shift };
@@ -128,9 +135,13 @@ export class StemController {
       this.notify();
     }
   }
-  /** Fade back to the original track. Stems stay decoded for a quick return. */
+  /**
+   * Fade back to the original track, then free the decoded stems: iPhone
+   * Safari reloads the page when a tab holds too much audio memory.
+   */
   async exit() {
     if (!this.source) return;
+    const leaving = this.source;
     this.source = null;
     this.offsets = {};
     this.trimDb = 0;
@@ -138,11 +149,23 @@ export class StemController {
     this.addon.setStemState(null);
     this.addon.setMode("normal");
     await this.engine.setExternalSource(null);
+    const loaded = this.loaded;
+    window.setTimeout(() => {
+      // Only if stems weren't re-entered meanwhile.
+      if (!this.source && this.loaded === loaded) {
+        leaving.release();
+        if (loaded) loaded.buffers.length = 0;
+        this.loaded = null;
+        this.notify();
+      }
+    }, 1500);
     this.notify();
   }
   /** Engine dropped stems (new track loaded): free them quietly. */
   reset() {
+    this.source?.release();
     this.source = null;
+    if (this.loaded) this.loaded.buffers.length = 0;
     this.loaded = null;
     this.state = null;
     this.offsets = {};
@@ -219,6 +242,18 @@ const defaultState = (names: string[]): StemState => ({
 
 const isDefault = (state: StemState) =>
   !state.solo && !state.muted.length && Object.values(state.gains_db).every((db) => db === 0);
+
+/** A throwaway context that decodes at half the rate (Safari resamples while decoding). */
+function halfRateContext(rate: number): BaseAudioContext | null {
+  const Offline =
+    (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext ??
+    (globalThis as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  try {
+    return Offline ? new Offline(1, 1, Math.round(rate / 2)) : null;
+  } catch {
+    return null;
+  }
+}
 
 function toMono(context: BaseAudioContext, buffer: AudioBuffer) {
   const mono = context.createBuffer(1, buffer.length, buffer.sampleRate);
